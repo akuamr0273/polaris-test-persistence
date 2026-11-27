@@ -1,0 +1,44 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: polaris
+  namespace: polaris
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: polaris
+  template:
+    metadata:
+      labels:
+        app: polaris
+    spec:
+      containers:
+        - name: polaris
+          image: apache/polaris:1.9.0
+          imagePullPolicy: IfNotPresent
+
+          ports:
+            - containerPort: 8181
+              name: api
+            - containerPort: 8182
+              name: management
+
+          volumeMounts:
+            - name: config
+              mountPath: /deployment/config/application.properties
+              subPath: application.properties
+              readOnly: true
+
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1Gi
+            limits:
+              cpu: "2"
+              memory: 2Gi
+
+      volumes:
+        - name: config
+          configMap:
+            name: polaris-config
