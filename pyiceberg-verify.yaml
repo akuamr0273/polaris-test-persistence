@@ -24,8 +24,21 @@ spec:
           args:
             - |
               set -eu
+
+              echo "Installing CA certificate support..."
+              apt-get update
+              apt-get install -y --no-install-recommends ca-certificates
+
+              echo "Adding customer CA to system trust store..."
+              cp /etc/ssl/certs/jg-ca-root.crt /usr/local/share/ca-certificates/jg-ca-root.crt
+              update-ca-certificates
+
+              echo "Installing PyIceberg..."
               python -m pip install --no-cache-dir "pyiceberg[pyarrow]==0.12.0"
-              python -c "import pyarrow; print('PyArrow version:', pyarrow.__version__)"
+
+              python -c "import pyiceberg, pyarrow; print('PyIceberg:', pyiceberg.__version__); print('PyArrow:', pyarrow.__version__)"
+
+              echo "Starting Iceberg test..."
               exec python /app/create_sample.py
           env:
             - name: POLARIS_CLIENT_ID
