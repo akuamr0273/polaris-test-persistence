@@ -25,6 +25,7 @@ spec:
             - |
               set -eu
               python -m pip install --no-cache-dir "pyiceberg[pyarrow]==0.12.0"
+              python -c "import pyarrow; print('PyArrow version:', pyarrow.__version__)"
               exec python /app/create_sample.py
           env:
             - name: POLARIS_CLIENT_ID
@@ -58,7 +59,17 @@ spec:
             - name: python-script
               mountPath: /app
               readOnly: true
+            - name: ceph-ca
+              mountPath: /etc/ssl/certs/jg-ca-root.crt
+              subPath: jg-ca-root.crt
+              readOnly: true
       volumes:
         - name: python-script
           configMap:
             name: pyiceberg-script
+        - name: ceph-ca
+          configMap:
+            name: jg-ca-cert
+            items:
+              - key: jg-ca-root.crt
+                path: jg-ca-root.crt
