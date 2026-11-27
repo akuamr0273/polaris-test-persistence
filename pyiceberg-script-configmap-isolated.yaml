@@ -1,0 +1,109 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pyiceberg-script
+  namespace: polaris-poc
+data:
+  create_sample.py: |
+    import os
+    import pyarrow as pa
+
+    from pyiceberg.catalog import load_catalog
+    from pyiceberg.exceptions import (
+        NamespaceAlreadyExistsError,
+        TableAlreadyExistsError,
+    )
+    from pyiceberg.schema import Schema
+    from pyiceberg.types import (
+        NestedField,
+        LongType,
+        StringType,
+        DoubleType,
+    )
+
+    print("Starting isolated PyIceberg POC", flush=True)
+
+    # Use the new isolated Polaris catalog, not the existing iceberg_catalog.
+    catalog_name = "iceberg_poc_catalog"
+    namespace = "pinot_poc"
+    table_name = "sample_readings"
+
+    client_id = os.environ["POLARIS_CLIENT_ID"]
+    client_secret = os.environ["POLARIS_CLIENT_SECRET"]
+    s3_access_key = os.environ["S3_ACCESS_KEY"]
+    s3_secret_key = os.environ["S3_SECRET_KEY"]
+
+    catalog = load_catalog(
+        "polaris",
+        type="rest",
+        uri="http://polaris.polaris-poc.svc.cluster.local:8181/api/catalog",
+        warehouse=catalog_name,
+        credential=f"{client_id}:{client_secret}",
+        scope="PRINCIPAL_ROLE:ALL",
+        **{
+            "s3.endpoint": "https://poc26994-s3.wwtpoc.local",
+            "s3.access-key-id": s3_access_key,
+            "s3.secret-access-key": s3_secret_key,
+            "s3.region": "us-east-1",
+            "s3.force-virtual-addressing": "false",
+        },
+    )
+
+    print(f"Connected to Polaris catalog: {catalog_name}", flush=True)
+
+    try:
+        catalog.create_namespace(namespace)
+        print(f"Namespace created: {namespace}", flush=True)
+    except NamespaceAlreadyExistsError:
+        print(f"Namespace already exists: {namespace}", flush=True)
+
+    schema = Schema(
+        NestedField(1, "reading_id", LongType(), required=True),
+        NestedField(2, "meter_id", StringType(), required=True),
+        NestedField(3, "reading_kwh", DoubleType(), required=True),
+        NestedField(4, "reading_status", StringType(), required=True),
+    )
+
+    identifier = (namespace, table_name)
+
+    try:
+        table = catalog.create_table(
+            identifier=identifier,
+            schema=schema,
+            properties={"format-version": "2"},
+        )
+    except TableAlreadyExistsError:
+        raise RuntimeError(
+            f"Table {namespace}.{table_name} already exists. "
+            "Refusing to append duplicate sample records."
+        )
+
+    records = [
+        {
+            "reading_id": i,
+            "meter_id": f"METER-{1000 + i}",
+            "reading_kwh": round(10.5 + i * 1.25, 2),
+            "reading_status": "PROCESSED",
+        }
+        for i in range(1, 11)
+    ]
+
+    arrow_table = pa.Table.from_pylist(records)
+    print("Appending 10 records...", flush=True)
+    table.append(arrow_table)
+
+    result = table.scan().to_arrow()
+    print(f"Read back {result.num_rows} records", flush=True)
+    print(result.to_pylist(), flush=True)
+
+    if result.num_rows != 10:
+        raise RuntimeError(
+            f"Validation failed: expected 10 records, got {result.num_rows}"
+        )
+
+    print(f"Table location: {table.metadata.location}", flush=True)
+    print(
+        f"Current snapshot ID: {table.metadata.current_snapshot_id}",
+        flush=True,
+    )
+    print("POC COMPLETED SUCCESSFULLY", flush=True)
